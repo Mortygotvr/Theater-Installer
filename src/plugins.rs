@@ -16,13 +16,21 @@ pub struct Plugin {
     pub icon: &'static [u8],
 }
 
-pub const PLUGINS: [Plugin; 6] = [
+pub const PLUGINS: [Plugin; 7] = [
     Plugin {
         id: "theater-scene",
         name: "Theater Scene",
         about: "Turns stream events into effects on your avatar: redeems, poses, the Scene Studio, and Rhai chat and alerts. \
                 Its alerts come from Theater Reader or a Theater API plugin.",
         icon: include_bytes!("../assets/scene.png"),
+    },
+    Plugin {
+        id: "theater-puppet",
+        name: "Theater Puppet",
+        about: "Your 3D avatar (GLB) as an OBS source, tracked by iFacialMocap, MediaPipe, MeowFace or VR, with microphone lipsync, \
+                a controller in its hands, styles, tiles and colours. Theater Scene's redeems and the Control Panel drive it; \
+                prepare avatars with the Theater Rig Blender add-on.",
+        icon: include_bytes!("../assets/puppet.png"),
     },
     Plugin {
         id: "theater-reader",

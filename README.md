@@ -2,14 +2,14 @@
 
 One program to install, update and remove the Theater plugins for OBS Studio on Windows:
 
-- **Theater Scene**, **Theater Reader**, **Theater Control Panel** and the **Theater API** plugins (Twitch, Patreon, Ko-fi). For each one it shows the installed version and the newest one on GitHub, with **Install**, **Update** or **Remove**.
+- **Theater Scene**, **Theater Puppet**, **Theater Reader**, **Theater Control Panel** and the **Theater API** plugins (Twitch, Patreon, Ko-fi). For each one it shows the installed version and the newest one on GitHub, with **Install**, **Update** or **Remove**.
 - **obs-browser** (OBS's Browser Source and Custom Browser Docks). It can be disabled, behind a disclaimer, and restored.
 
 **Download:** `Theater-Installer.exe` from the [latest release](https://github.com/Mortygotvr/Theater-Installer/releases) (also in [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases/releases)). It isn't signed, so Windows may say it protected your PC: click **More info**, then **Run anyway**.
 
 ## How it works
 
-- **Releases** come from the public [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases) repo. It has one release per plugin version, tagged `<plugin>-v<version>`: `theater-scene-v0.1.0`, `theater-reader-v0.1.0`, `theater-control-panel-v0.1.0`, `theater-installer-v0.1.0`. Each plugin release carries its `<plugin>-<version>-windows-x64.zip`; the installer's release carries `Theater-Installer.exe`. Pre-releases count. The newest version wins, whatever the release dates.
+- **Releases** come from the public [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases) repo. It has one release per plugin version, tagged `<plugin>-v<version>`: `theater-scene-v0.1.0`, `theater-puppet-v0.1.0`, `theater-reader-v0.1.0`, `theater-control-panel-v0.1.0`, `theater-installer-v0.1.0`. Each plugin release carries its `<plugin>-<version>-windows-x64.zip`; the installer's release carries `Theater-Installer.exe`. Pre-releases count. The newest version wins, whatever the release dates.
 - **Installing** puts the plugin in `C:\ProgramData\obs-studio\plugins\<plugin>`:
   1. The zip is checked against the SHA-256 that GitHub lists for it.
   2. It's unpacked beside the plugins.
