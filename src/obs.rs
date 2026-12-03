@@ -20,10 +20,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
-/// The installer's command line when it runs again as administrator for an
-/// obs-browser step: --obs-browser <disable|restore> <OBS folder> <error file>
-pub const ELEVATED_ARG: &str = "--obs-browser";
-const ERROR_FILE: &str = "theater-installer-obs-browser.txt";
+/// The installer's command line when it runs again as administrator for one
+/// step: --admin-step <disable|restore|firewall> <OBS folder> <error file>
+pub const ELEVATED_ARG: &str = "--admin-step";
+const ERROR_FILE: &str = "theater-installer-admin-step.txt";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -259,18 +259,26 @@ pub fn set_browser(obs: &Path, disable: bool) -> io::Result<()> {
 pub fn set_browser_as_needed(obs: &Path, disable: bool) -> Result<(), String> {
     match set_browser(obs, disable) {
         Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => set_browser_elevated(obs, disable),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => as_administrator(if disable { "disable" } else { "restore" }, obs, "obs-browser wasn't changed"),
         Err(e) => Err(format!("Couldn't rename obs-browser's files: {e}")),
     }
 }
 
-fn set_browser_elevated(obs: &Path, disable: bool) -> Result<(), String> {
+/// Opens Windows Firewall for this OBS's obs64.exe (see firewall.rs): only
+/// an administrator can, so Windows asks you first
+pub fn open_firewall(obs: &Path) -> Result<(), String> {
+    as_administrator("firewall", obs, "the firewall wasn't changed")
+}
+
+/// Runs the installer again as administrator for one step (Windows asks
+/// you first), and waits for it. `refused`: what it means when you say no.
+fn as_administrator(action: &str, obs: &Path, refused: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("Couldn't find the installer's own file: {e}"))?;
     let error_file = std::env::temp_dir().join(ERROR_FILE);
     let _ = fs::remove_file(&error_file);
     // No \ before a closing quote: Windows would read it as an escaped quote
     let quoted = |p: &Path| format!("\"{}\"", p.display().to_string().trim_end_matches('\\'));
-    let params = format!("{ELEVATED_ARG} {} {} {}", if disable { "disable" } else { "restore" }, quoted(obs), quoted(&error_file));
+    let params = format!("{ELEVATED_ARG} {action} {} {}", quoted(obs), quoted(&error_file));
     let (verb, file, params) = (wide("runas"), wide(&exe.display().to_string()), wide(&params));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -283,7 +291,7 @@ fn set_browser_elevated(obs: &Path, disable: bool) -> Result<(), String> {
     };
     if let Err(e) = unsafe { ShellExecuteExW(&mut info) } {
         return Err(if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
-            "Windows' permission wasn't given, so obs-browser wasn't changed.".to_string()
+            format!("Windows' permission wasn't given, so {refused}.")
         } else {
             format!("Couldn't ask Windows for permission: {e}")
         });
@@ -307,19 +315,22 @@ pub fn run_elevated_step(args: &[String]) -> i32 {
     let [action, obs, error_file] = args else { return 2 };
     let obs = Path::new(obs);
     let error_file = Path::new(error_file);
-    // Only obs-browser's own files in an OBS folder, and only our error file
+    // Only an OBS folder (obs-browser's own files there, or its obs64.exe's
+    // firewall rules), and only our error file
     if !obs.join(r"bin\64bit\obs64.exe").is_file() || error_file.file_name().is_none_or(|n| n != ERROR_FILE) {
         return 2;
     }
+    let renaming = |e: io::Error| format!("Couldn't rename obs-browser's files: {e}");
     let result = match action.as_str() {
-        "disable" => set_browser(obs, true),
-        "restore" => set_browser(obs, false),
+        "disable" => set_browser(obs, true).map_err(renaming),
+        "restore" => set_browser(obs, false).map_err(renaming),
+        "firewall" => crate::firewall::open_here(obs),
         _ => return 2,
     };
     match result {
         Ok(()) => 0,
         Err(e) => {
-            let _ = fs::write(error_file, format!("Couldn't rename obs-browser's files: {e}"));
+            let _ = fs::write(error_file, e);
             1
         }
     }

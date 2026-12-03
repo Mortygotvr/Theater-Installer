@@ -4,6 +4,7 @@ One program to install, update and remove the Theater plugins for OBS Studio on 
 
 - **Theater Scene**, **Theater Puppet**, **Theater Reader**, **Theater Control Panel** and the **Theater API** plugins (Twitch, Patreon, Ko-fi). For each one it shows the installed version and the newest one on GitHub, with **Install**, **Update** or **Remove**.
 - **obs-browser** (OBS's Browser Source and Custom Browser Docks). It can be disabled, behind a disclaimer, and restored.
+- **Windows Firewall for OBS:** whether it blocks OBS from receiving iFacialMocap (the phone's face, for Theater Puppet), and a button that opens it.
 
 **Download:** `Theater-Installer.exe` from the [latest release](https://github.com/Mortygotvr/Theater-Installer/releases) (also in [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases/releases)). It isn't signed, so Windows may say it protected your PC: click **More info**, then **Run anyway**.
 
@@ -20,9 +21,11 @@ One program to install, update and remove the Theater plugins for OBS Studio on 
 - **Finding OBS:** the folder its installer recorded in the registry, else `C:\Program Files\obs-studio`, else Steam's copy (in each Steam library). Its version comes from `obs64.exe`. When that finds the wrong OBS or none (portable, another drive), **📁 Choose OBS folder…** picks it by hand; the choice is kept in `%LOCALAPPDATA%\Theater-Installer\obs-folder.txt` until **Find it by itself**.
 - **OBS must be closed** to install, update or remove. The installer notices when OBS is open and never closes it.
 - **obs-browser:** disabling renames `obs-browser.dll`, `obs-browser-page.exe` and their `.pdb` files in `obs-plugins\64bit` to `.old`. Restoring renames them back. Chromium's files stay where they are.
-  - That folder is in Program Files, so the installer runs again as administrator for that step only (`Theater-Installer.exe --obs-browser <disable|restore> <OBS folder> <error file>`). Windows asks you first.
+  - That folder is in Program Files, so the installer runs again as administrator for that step only (`Theater-Installer.exe --admin-step <disable|restore> <OBS folder> <error file>`). Windows asks you first.
   - Before you disable it, the installer points you to the Theater Control Panel's **🎭 Theater → Convert Browser Sources…**. That tool turns Browser Sources into Theater Web Sources by changing only their type, after backing up each scene collection. The installer warns you when the Control Panel isn't installed.
   - If an OBS update brings obs-browser back, the installer shows it and offers to disable it again.
+
+- **Windows Firewall:** Theater Puppet receives iFacialMocap inside OBS, on UDP port 49983, so the firewall decides for `obs64.exe`. Cancel in Windows' "allow access?" window when OBS first opened a port adds rules that block it, and a block wins over every allow: the phone says it's connected, other apps receive, OBS gets nothing. The installer reads this OBS's enabled inbound rules (PowerShell, no administrator needed). **Open Windows Firewall for OBS** switches the ones that block to allow and adds `Theater Puppet: iFacialMocap into OBS` (inbound, UDP 49983, all profiles, this `obs64.exe` only), as administrator (`--admin-step firewall <OBS folder> <error file>`). Other programs' rules aren't touched.
 
 ## Build
 

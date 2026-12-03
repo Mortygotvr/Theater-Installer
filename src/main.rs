@@ -1,9 +1,10 @@
 #![windows_subsystem = "windows"]
 //! Theater Installer: installs, updates and removes the Theater plugins for
 //! OBS Studio from their GitHub releases, and can disable (and restore) OBS's
-//! obs-browser.
+//! obs-browser, and opens Windows Firewall for OBS (Theater Puppet's iFacialMocap).
 
 mod app;
+mod firewall;
 mod github;
 mod obs;
 mod plugins;

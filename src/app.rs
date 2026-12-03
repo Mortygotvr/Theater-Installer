@@ -1,6 +1,7 @@
 //! The installer's window. Downloads, installs and the obs-browser step run
 //! on a thread of their own, one at a time, so the window never freezes.
 
+use crate::firewall;
 use crate::github::{self, Latest};
 use crate::obs::{self, BrowserState};
 use crate::plugins::{self, Installed, PLUGINS};
@@ -27,6 +28,8 @@ struct Shared {
     log: Vec<(bool, String)>,
     /// Something changed on disk: look again
     changed: bool,
+    /// What Windows Firewall does with OBS: None while it's being read
+    firewall: Option<Result<firewall::Status, String>>,
 }
 
 /// What the work thread can tell the window
@@ -53,6 +56,7 @@ enum Action {
     AskRemove(Option<usize>),
     Remove(usize),
     Browser { disable: bool },
+    OpenFirewall,
     Open(String),
     ChooseObs,
     /// Forget the folder you chose and use the one found
@@ -137,6 +141,7 @@ impl App {
         };
         app.look();
         app.check_github(ctx);
+        app.check_firewall(ctx);
         app
     }
 
@@ -171,6 +176,35 @@ impl App {
             let result = github::latest(&wanted);
             shared.lock().unwrap().latest = Some(result);
             ctx.request_repaint();
+        });
+    }
+
+    /// Reads Windows Firewall's rules for this OBS, on a thread of its own
+    /// (PowerShell takes a few seconds)
+    fn check_firewall(&self, ctx: &egui::Context) {
+        let Some(obs_dir) = self.obs_dir.clone() else { return };
+        self.shared.lock().unwrap().firewall = None;
+        let (shared, ctx) = (self.shared.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let status = firewall::status(&obs_dir);
+            shared.lock().unwrap().firewall = Some(status);
+            ctx.request_repaint();
+        });
+    }
+
+    fn open_firewall(&self, ctx: &egui::Context) {
+        let Some(obs_dir) = self.obs_dir.clone() else { return };
+        let (shared, ctx2) = (self.shared.clone(), ctx.clone());
+        self.spawn(ctx, "Opening Windows Firewall for OBS (Windows asks for permission)".into(), move |_| {
+            let opened = obs::open_firewall(&obs_dir);
+            let status = firewall::status(&obs_dir);
+            shared.lock().unwrap().firewall = Some(status);
+            ctx2.request_repaint();
+            opened?;
+            Ok(format!(
+                "Windows Firewall lets OBS receive: iFacialMocap's packets reach Theater Puppet on UDP port {}. If OBS is open and still gets nothing, restart it.",
+                firewall::PORT
+            ))
         });
     }
 
@@ -410,6 +444,55 @@ impl App {
         }
     }
 
+    fn firewall_section(&self, ui: &mut egui::Ui, firewall: &Option<Result<firewall::Status, String>>, busy: bool, actions: &mut Vec<Action>) {
+        let Some(_) = &self.obs_dir else { return };
+        let (title, color) = match firewall {
+            None => ("checking…".to_string(), None),
+            Some(Err(_)) => ("couldn't be read".to_string(), Some(AMBER)),
+            Some(Ok(s)) if !s.blocked.is_empty() => ("⚠ BLOCKED".to_string(), Some(RED)),
+            Some(Ok(s)) if s.opened => ("open".to_string(), Some(GREEN)),
+            Some(Ok(_)) => ("not opened yet".to_string(), None),
+        };
+        let mut heading = RichText::new(format!("Windows Firewall, for iFacialMocap in Theater Puppet: {title}")).size(16.0).strong();
+        if let Some(color) = color {
+            heading = heading.color(color);
+        }
+        let blocked = matches!(firewall, Some(Ok(s)) if !s.blocked.is_empty());
+        egui::CollapsingHeader::new(heading).default_open(blocked).show(ui, |ui| {
+            ui.label(format!(
+                "Theater Puppet receives the phone's face (iFacialMocap) inside OBS, on UDP port {}, so Windows Firewall decides for OBS (obs64.exe).                  When OBS was first started, Windows asked whether to allow it: Cancel there blocks OBS, and a block wins over every allow.                  Then the phone says it's connected and other apps receive, but OBS gets nothing.",
+                firewall::PORT
+            ));
+            ui.add_space(4.0);
+            match firewall {
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Reading Windows Firewall's rules for this OBS…");
+                    });
+                }
+                Some(Err(e)) => {
+                    ui.colored_label(AMBER, format!("⚠ {e}"));
+                }
+                Some(Ok(s)) if !s.blocked.is_empty() => {
+                    ui.colored_label(RED, format!("Windows Firewall blocks this OBS ({} rule(s)): {}", s.blocked.len(), s.blocked.join(", ")));
+                    ui.label("Opening switches those rules to allow, and adds one for the phone's port. Only this OBS's rules change.");
+                }
+                Some(Ok(s)) if s.opened => {
+                    ui.colored_label(GREEN, "✔ Nothing blocks this OBS, and the phone's port is open for it.");
+                }
+                Some(Ok(_)) => {
+                    ui.label("Nothing blocks this OBS. Opening adds a rule for the phone's port anyway, in case another firewall setting stops it.");
+                }
+            }
+            ui.add_space(4.0);
+            let opened = matches!(firewall, Some(Ok(s)) if s.opened && s.blocked.is_empty());
+            if !opened && sized_button(ui, !busy && firewall.is_some(), Vec2::new(260.0, 32.0), egui::Button::new(RichText::new("Open Windows Firewall for OBS").strong())) {
+                actions.push(Action::OpenFirewall);
+            }
+        });
+    }
+
     fn browser_section(&mut self, ui: &mut egui::Ui, blocked: bool, actions: &mut Vec<Action>) {
         let state_text = match self.browser {
             Some(BrowserState::Active) => "active",
@@ -523,6 +606,7 @@ impl eframe::App for App {
             let shared = self.shared.lock().unwrap();
             (shared.latest.clone(), shared.busy.clone(), shared.log.clone())
         };
+        let firewall = self.shared.lock().unwrap().firewall.clone();
         let blocked = busy.is_some() || self.obs_running;
         let mut actions = Vec::new();
 
@@ -559,6 +643,8 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.plugin_rows(ui, &latest, blocked, &mut actions);
                 ui.add_space(12.0);
+                self.firewall_section(ui, &firewall, busy.is_some(), &mut actions);
+                ui.add_space(8.0);
                 self.browser_section(ui, blocked, &mut actions);
                 ui.add_space(8.0);
             });
@@ -581,6 +667,7 @@ impl eframe::App for App {
                     self.understood = false;
                     self.set_browser(ctx, disable);
                 }
+                Action::OpenFirewall => self.open_firewall(ctx),
                 Action::Open(url) => obs::open_url(&url),
                 Action::ChooseObs => {
                     let Some(picked) = obs::pick_folder(self.obs_dir.as_deref()) else { continue };
@@ -589,6 +676,7 @@ impl eframe::App for App {
                             Ok(()) => {
                                 self.note(false, format!("OBS Studio is in {}. The installer will remember it.", dir.display()));
                                 self.use_obs(Some(dir), true);
+                                self.check_firewall(ctx);
                             }
                             Err(e) => self.note(true, e),
                         },
@@ -602,7 +690,10 @@ impl eframe::App for App {
                     }
                 }
                 Action::FindObs => match obs::set_chosen_dir(None) {
-                    Ok(()) => self.use_obs(obs::found_dir(), false),
+                    Ok(()) => {
+                        self.use_obs(obs::found_dir(), false);
+                        self.check_firewall(ctx);
+                    }
                     Err(e) => self.note(true, e),
                 },
             }
