@@ -31,7 +31,7 @@ cargo build --release   # target\release\Theater-Installer.exe
 cargo test
 ```
 
-The icon and the manifest (asInvoker, per-monitor DPI) are compiled in from `assets\installer.rc`; that needs the Windows SDK's `rc.exe`.
+`build.rs` compiles in the icon, the manifest (asInvoker, per-monitor DPI) and the version details (product, description, version: Properties → Details), all with Cargo.toml's version; that needs the Windows SDK's `rc.exe`.
 
 ## Releasing a plugin
 
