@@ -16,7 +16,7 @@ pub struct Plugin {
     pub icon: &'static [u8],
 }
 
-pub const PLUGINS: [Plugin; 7] = [
+pub const PLUGINS: [Plugin; 8] = [
     Plugin {
         id: "theater-scene",
         name: "Theater Scene",
@@ -31,6 +31,13 @@ pub const PLUGINS: [Plugin; 7] = [
                 a controller in its hands, styles, tiles and colours. Theater Scene's redeems and the Control Panel drive it; \
                 prepare avatars with the Theater Rig Blender add-on.",
         icon: include_bytes!("../assets/puppet.png"),
+    },
+    Plugin {
+        id: "theater-buttons",
+        name: "Theater Buttons",
+        about: "Your own buttons in an OBS dock, each with a keyboard shortcut if you like: play a Theater Scene scene or redeem, \
+                change Theater Puppet's tracking profile, or switch the OBS scene. Needs Theater Scene 0.2.11 or newer.",
+        icon: include_bytes!("../assets/buttons.png"),
     },
     Plugin {
         id: "theater-reader",
