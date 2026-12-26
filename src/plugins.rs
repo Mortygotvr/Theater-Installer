@@ -16,7 +16,7 @@ pub struct Plugin {
     pub icon: &'static [u8],
 }
 
-pub const PLUGINS: [Plugin; 8] = [
+pub const PLUGINS: [Plugin; 9] = [
     Plugin {
         id: "theater-scene",
         name: "Theater Scene",
@@ -38,6 +38,13 @@ pub const PLUGINS: [Plugin; 8] = [
         about: "Your own buttons in an OBS dock, each with a keyboard shortcut if you like: play a Theater Scene scene or redeem, \
                 change Theater Puppet's tracking profile, or switch the OBS scene. Needs Theater Scene 0.2.11 or newer.",
         icon: include_bytes!("../assets/buttons.png"),
+    },
+    Plugin {
+        id: "theater-loop",
+        name: "Theater Loop",
+        about: "A source for short looping videos, such as a 360\u{b0} background for Theatre 360: decoded once and played from \
+                video memory, so it costs almost nothing while it plays and loops without a seam. Replaces Media Source for short loops.",
+        icon: include_bytes!("../assets/loop.png"),
     },
     Plugin {
         id: "theater-reader",

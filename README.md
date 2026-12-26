@@ -2,7 +2,7 @@
 
 One program to install, update and remove the Theater plugins for OBS Studio on Windows:
 
-- **Theater Scene**, **Theater Puppet**, **Theater Buttons**, **Theater Reader**, **Theater Control Panel** and the **Theater API** plugins (Twitch, Patreon, Ko-fi). For each one it shows the installed version and the newest one on GitHub, with **Install**, **Update** or **Remove**.
+- **Theater Scene**, **Theater Puppet**, **Theater Buttons**, **Theater Loop**, **Theater Reader**, **Theater Control Panel** and the **Theater API** plugins (Twitch, Patreon, Ko-fi). For each one it shows the installed version and the newest one on GitHub, with **Install**, **Update** or **Remove**.
 - **obs-browser** (OBS's Browser Source and Custom Browser Docks). It can be disabled, behind a disclaimer, and restored.
 - **Windows Firewall for OBS:** whether it blocks OBS from receiving iFacialMocap (the phone's face, for Theater Puppet), and a button that opens it.
 
@@ -10,7 +10,7 @@ One program to install, update and remove the Theater plugins for OBS Studio on 
 
 ## How it works
 
-- **Releases** come from the public [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases) repo. It has one release per plugin version, tagged `<plugin>-v<version>`: `theater-scene-v0.1.0`, `theater-puppet-v0.1.0`, `theater-buttons-v0.1.0`, `theater-reader-v0.1.0`, `theater-control-panel-v0.1.0`, `theater-installer-v0.1.0`. Each plugin release carries its `<plugin>-<version>-windows-x64.zip`; the installer's release carries `Theater-Installer.exe`. Pre-releases count. The newest version wins, whatever the release dates.
+- **Releases** come from the public [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases) repo. It has one release per plugin version, tagged `<plugin>-v<version>`: `theater-scene-v0.1.0`, `theater-puppet-v0.1.0`, `theater-buttons-v0.1.0`, `theater-loop-v0.1.0`, `theater-reader-v0.1.0`, `theater-control-panel-v0.1.0`, `theater-installer-v0.1.0`. Each plugin release carries its `<plugin>-<version>-windows-x64.zip`; the installer's release carries `Theater-Installer.exe`. Pre-releases count. The newest version wins, whatever the release dates.
 - **Installing** puts the plugin in `C:\ProgramData\obs-studio\plugins\<plugin>`:
   1. The zip is checked against the SHA-256 that GitHub lists for it.
   2. It's unpacked beside the plugins.
