@@ -5,6 +5,7 @@ One program to install, update and remove the Theater plugins for OBS Studio on 
 - **Theater Scene**, **Theater Puppet**, **Theater Buttons**, **Theater Loop**, **Theater Reader**, **Theater Control Panel** and the **Theater API** plugins (Twitch, Patreon, Ko-fi). For each one it shows the installed version and the newest one on GitHub, with **Install**, **Update** or **Remove**.
 - **obs-browser** (OBS's Browser Source and Custom Browser Docks). It can be disabled, behind a disclaimer, and restored.
 - **Windows Firewall for OBS:** whether it blocks OBS from receiving iFacialMocap (the phone's face, for Theater Puppet), and a button that opens it.
+- **Theater Puppet for Android**, put on a phone over its USB cable: the phone it sees, its version there and the newest one, with **Install on the phone**, **Update**, **Open it on the phone** or **Remove**.
 
 **Download:** `Theater-Installer.exe` from the [latest release](https://github.com/Mortygotvr/Theater-Installer/releases) (also in [Theater-Releases](https://github.com/Mortygotvr/Theater-Releases/releases)). It isn't signed, so Windows may say it protected your PC: click **More info**, then **Run anyway**.
 
@@ -26,6 +27,12 @@ One program to install, update and remove the Theater plugins for OBS Studio on 
   - If an OBS update brings obs-browser back, the installer shows it and offers to disable it again.
 
 - **Windows Firewall:** Theater Puppet receives iFacialMocap inside OBS, on UDP port 49983, so the firewall decides for `obs64.exe`. Cancel in Windows' "allow access?" window when OBS first opened a port adds rules that block it, and a block wins over every allow: the phone says it's connected, other apps receive, OBS gets nothing. The installer reads this OBS's enabled inbound rules (PowerShell, no administrator needed). **Open Windows Firewall for OBS** switches the ones that block to allow and adds `Theater Puppet: iFacialMocap into OBS` (inbound, UDP 49983, all profiles, this `obs64.exe` only), as administrator (`--admin-step firewall <OBS folder> <error file>`). Other programs' rules aren't touched.
+
+- **The phone:** Theater Puppet for Android is a release in Theater-Releases like the plugins, tagged `theater-puppet-phone-v<version>`, carrying `theater-puppet-phone-<version>.apk` (built by Theater-Puppet's `android/build.py`). It goes on the phone with adb, Android's USB tool:
+  - adb is the Android SDK's when the PC has one, else Google's platform-tools, downloaded from Google by **Get adb from Google** into `%LOCALAPPDATA%\Theater-Installer\platform-tools`. Theater Puppet's "📱 Puppet from Phone" source in OBS finds that adb too, for its picture over the cable.
+  - While the phone section is open, the installer asks adb every 3 seconds which phones are plugged in and the app's version on the first ready one (`adb devices -l`, `dumpsys package com.theater.puppet`). A phone that hasn't allowed this computer yet is shown as such, with what to do on it.
+  - **Install** downloads the APK (checked against GitHub's SHA-256) and runs `adb install -r`: an update keeps the app's settings. **Remove** is `adb uninstall`. Neither needs OBS closed.
+  - Every release must be signed with the same key, or phones refuse the update until the app is removed.
 
 ## Build
 

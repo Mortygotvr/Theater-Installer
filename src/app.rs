@@ -4,6 +4,7 @@
 use crate::firewall;
 use crate::github::{self, Latest};
 use crate::obs::{self, BrowserState};
+use crate::phone;
 use crate::plugins::{self, Installed, PLUGINS};
 use eframe::egui::{self, Align, Color32, Layout, RichText, Vec2};
 use semver::Version;
@@ -30,6 +31,10 @@ struct Shared {
     changed: bool,
     /// What Windows Firewall does with OBS: None while it's being read
     firewall: Option<Result<firewall::Status, String>>,
+    /// The phone over USB: None before adb was first asked
+    phone: Option<Result<phone::Status, String>>,
+    /// The phone section is open: adb is asked every few seconds
+    phone_watch: bool,
 }
 
 /// What the work thread can tell the window
@@ -61,6 +66,12 @@ enum Action {
     ChooseObs,
     /// Forget the folder you chose and use the one found
     FindObs,
+    /// Google's adb, downloaded into the installer's folder
+    GetAdb,
+    PhoneInstall,
+    PhoneAskRemove(bool),
+    PhoneRemove,
+    PhoneOpen,
 }
 
 pub struct App {
@@ -79,6 +90,7 @@ pub struct App {
     /// The obs-browser disclaimer's checkbox
     understood: bool,
     confirm_remove: Option<usize>,
+    confirm_remove_phone: bool,
 }
 
 pub fn run() -> eframe::Result {
@@ -138,11 +150,68 @@ impl App {
             installer_icon: texture(ctx, INSTALLER_ID, include_bytes!("../assets/installer.png")),
             understood: false,
             confirm_remove: None,
+            confirm_remove_phone: false,
         };
         app.look();
         app.check_github(ctx);
         app.check_firewall(ctx);
+        app.watch_phone(ctx);
         app
+    }
+
+    /// Asks adb about the phone every few seconds while the phone section is
+    /// open (and nothing else is being done with it)
+    fn watch_phone(&self, ctx: &egui::Context) {
+        let (shared, ctx) = (self.shared.clone(), ctx.clone());
+        std::thread::spawn(move || loop {
+            let watch = {
+                let s = shared.lock().unwrap();
+                s.phone_watch && s.busy.is_none()
+            };
+            if watch {
+                if let Some(adb) = phone::adb() {
+                    let status = phone::status(&adb);
+                    let mut s = shared.lock().unwrap();
+                    if s.phone.as_ref() != Some(&status) {
+                        s.phone = Some(status);
+                        ctx.request_repaint();
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        });
+    }
+
+    fn get_adb(&self, ctx: &egui::Context) {
+        self.spawn(ctx, "Downloading Android's USB tool (adb) from Google".into(), move |job| {
+            let adb = phone::get_adb(&|done| job.progress("Downloading Android's USB tool (adb) from Google", Some(done)))?;
+            Ok(format!("adb is ready ({}). Plug in the phone.", adb.display()))
+        });
+    }
+
+    fn phone_install(&self, ctx: &egui::Context, latest: &Latest, serial: String, name: String) {
+        let Some(adb) = phone::adb() else { return };
+        let latest = latest.clone();
+        self.spawn(ctx, format!("Putting Theater Puppet {} on {name}", latest.version), move |job| {
+            let temp = std::env::temp_dir().join("Theater-Installer");
+            std::fs::create_dir_all(&temp).map_err(|e| format!("Couldn't make a folder for the downloads ({}): {e}", temp.display()))?;
+            let apk = temp.join(&latest.asset.name);
+            let downloading = format!("Downloading Theater Puppet for Android {}", latest.version);
+            github::download(&latest.asset, &apk, &|done| job.progress(&downloading, Some(done)))?;
+            job.progress(&format!("Installing on {name} (look at the phone: some ask to confirm)"), None);
+            let installed = phone::install(&adb, &serial, &apk);
+            let _ = std::fs::remove_file(&apk);
+            installed?;
+            Ok(format!("Theater Puppet {} is on {name}. Open it there, then add \"📱 Puppet from Phone\" in OBS.", latest.version))
+        });
+    }
+
+    fn phone_remove(&self, ctx: &egui::Context, serial: String, name: String) {
+        let Some(adb) = phone::adb() else { return };
+        self.spawn(ctx, format!("Removing Theater Puppet from {name}"), move |_| {
+            phone::uninstall(&adb, &serial)?;
+            Ok(format!("Theater Puppet is removed from {name}."))
+        });
     }
 
     /// What's on this PC now
@@ -173,6 +242,7 @@ impl App {
         std::thread::spawn(move || {
             let mut wanted: Vec<(&str, &str)> = PLUGINS.iter().map(|p| (p.id, ZIP_ENDING)).collect();
             wanted.push((INSTALLER_ID, ".exe"));
+            wanted.push((phone::APP_ID, phone::APK_ENDING));
             let result = github::latest(&wanted);
             shared.lock().unwrap().latest = Some(result);
             ctx.request_repaint();
@@ -444,6 +514,137 @@ impl App {
         }
     }
 
+    /// Theater Puppet for Android, on a phone plugged in by USB. True while
+    /// it's open (the phone is watched then)
+    fn phone_section(
+        &self,
+        ui: &mut egui::Ui,
+        latest: &Option<Result<HashMap<String, Latest>, String>>,
+        status: &Option<Result<phone::Status, String>>,
+        busy: bool,
+        actions: &mut Vec<Action>,
+    ) -> bool {
+        let newest = match latest {
+            Some(Ok(found)) => found.get(phone::APP_ID),
+            _ => None,
+        };
+        let adb = phone::adb();
+        let ready = status.as_ref().and_then(|s| s.as_ref().ok()).and_then(|s| s.phone().cloned());
+        let installed = status.as_ref().and_then(|s| s.as_ref().ok()).and_then(|s| s.installed.clone());
+        let title = match (&ready, &installed) {
+            (Some(p), Some(Some(v))) => format!("Theater Puppet on an Android phone: {v} on {}", p.name()),
+            (Some(p), Some(None)) => format!("Theater Puppet on an Android phone: on {}", p.name()),
+            (Some(p), None) => format!("Theater Puppet on an Android phone: {} connected", p.name()),
+            _ => "Theater Puppet on an Android phone".to_string(),
+        };
+        let shown = egui::CollapsingHeader::new(RichText::new(format!("📱 {title}")).size(16.0).strong()).show(ui, |ui| {
+            ui.label(
+                "The phone draws the avatar by itself and sends its picture to OBS over the USB cable: \
+                 add \"📱 Puppet from Phone\" in OBS (Theater Puppet, above). Installed here over the same cable.",
+            );
+            ui.add_space(4.0);
+            let Some(_) = &adb else {
+                ui.label("First, Android's USB tool (adb). It comes from Google and goes in the installer's own folder; Theater Puppet in OBS uses it too.");
+                if sized_button(ui, !busy, Vec2::new(260.0, 30.0), egui::Button::new(RichText::new("Get adb from Google").strong())) {
+                    actions.push(Action::GetAdb);
+                }
+                return;
+            };
+            match status {
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Looking for the phone…");
+                    });
+                }
+                Some(Err(e)) => {
+                    ui.colored_label(AMBER, format!("⚠ adb: {e}"));
+                }
+                Some(Ok(s)) => {
+                    for d in s.devices.iter().filter(|d| !d.ready()) {
+                        let text = match d.state.as_str() {
+                            "unauthorized" => format!("{}: look at the phone and allow USB debugging for this computer (tick \"Always allow\").", d.name()),
+                            "offline" => format!("{}: offline. Unplug it and plug it in again.", d.name()),
+                            _ => format!("{}: {}.", d.name(), d.state),
+                        };
+                        ui.colored_label(AMBER, format!("⚠ {text}"));
+                    }
+                    if s.devices.is_empty() {
+                        ui.colored_label(AMBER, "No phone found. Plug it in with a USB cable that carries data (some only charge).");
+                        ui.label(RichText::new("On the phone, once:").strong());
+                        for line in [
+                            "Settings > About phone: tap Build number 7 times (\"You are now a developer\").",
+                            "Settings > System > Developer options: turn on USB debugging.",
+                            "Plug it in, and allow USB debugging for this computer when the phone asks.",
+                            "Still nothing: Windows may need the phone maker's USB driver (Samsung, Xiaomi… have one on their site).",
+                        ] {
+                            ui.horizontal_top(|ui| {
+                                ui.label("•");
+                                ui.add(egui::Label::new(line).wrap());
+                            });
+                        }
+                    }
+                }
+            }
+            let Some(phone) = &ready else { return };
+            ui.add_space(4.0);
+            let newest_text = match (latest, newest) {
+                (None, _) => "Newest: checking…".to_string(),
+                (_, Some(l)) => format!("Newest: {}{}", l.version, if l.prerelease { " (pre-release)" } else { "" }),
+                (Some(Ok(_)), None) => "Newest: not on GitHub yet".to_string(),
+                (Some(Err(_)), None) => "Newest: unknown".to_string(),
+            };
+            let on_phone = match &installed {
+                None => "Not on the phone".to_string(),
+                Some(None) => "On the phone (version unknown)".to_string(),
+                Some(Some(v)) => format!("On the phone: {v}"),
+            };
+            ui.colored_label(GREEN, format!("✔ {} is connected.", phone.name()));
+            ui.label(format!("{on_phone}   ·   {newest_text}"));
+            ui.horizontal(|ui| {
+                let label = match (&installed, newest) {
+                    (None, Some(_)) => Some("Install on the phone".to_string()),
+                    (Some(None), Some(l)) => Some(format!("Update to {}", l.version)),
+                    (Some(Some(v)), Some(l)) if l.version > *v => Some(format!("Update to {}", l.version)),
+                    _ => None,
+                };
+                if let Some(label) = label {
+                    if sized_button(ui, !busy, Vec2::new(200.0, 30.0), egui::Button::new(RichText::new(label).strong())) {
+                        actions.push(Action::PhoneInstall);
+                    }
+                } else if installed.is_some() && newest.is_some() {
+                    ui.colored_label(GREEN, "✔ Up to date");
+                }
+                if installed.is_some() {
+                    if ui.add_enabled(!busy, egui::Button::new("Open it on the phone")).clicked() {
+                        actions.push(Action::PhoneOpen);
+                    }
+                    if !self.confirm_remove_phone && ui.add_enabled(!busy, egui::Button::new("Remove").small()).clicked() {
+                        actions.push(Action::PhoneAskRemove(true));
+                    }
+                }
+                if let Some(l) = newest {
+                    if ui.link("Release notes").clicked() {
+                        actions.push(Action::Open(l.page.clone()));
+                    }
+                }
+            });
+            if self.confirm_remove_phone && installed.is_some() {
+                ui.separator();
+                ui.label(format!("Remove Theater Puppet from {}? Its settings on the phone go with it.", phone.name()));
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!busy, egui::Button::new(RichText::new("Remove it from the phone").color(RED))).clicked() {
+                        actions.push(Action::PhoneRemove);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        actions.push(Action::PhoneAskRemove(false));
+                    }
+                });
+            }
+        });
+        shown.body_returned.is_some()
+    }
+
     fn firewall_section(&self, ui: &mut egui::Ui, firewall: &Option<Result<firewall::Status, String>>, busy: bool, actions: &mut Vec<Action>) {
         let Some(_) = &self.obs_dir else { return };
         let (title, color) = match firewall {
@@ -606,7 +807,10 @@ impl eframe::App for App {
             let shared = self.shared.lock().unwrap();
             (shared.latest.clone(), shared.busy.clone(), shared.log.clone())
         };
-        let firewall = self.shared.lock().unwrap().firewall.clone();
+        let (firewall, phone_status) = {
+            let shared = self.shared.lock().unwrap();
+            (shared.firewall.clone(), shared.phone.clone())
+        };
         let blocked = busy.is_some() || self.obs_running;
         let mut actions = Vec::new();
 
@@ -643,6 +847,10 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.plugin_rows(ui, &latest, blocked, &mut actions);
                 ui.add_space(12.0);
+                // (Not blocked by OBS being open: the phone doesn't need it closed)
+                let watching = self.phone_section(ui, &latest, &phone_status, busy.is_some(), &mut actions);
+                self.shared.lock().unwrap().phone_watch = watching;
+                ui.add_space(8.0);
                 self.firewall_section(ui, &firewall, busy.is_some(), &mut actions);
                 ui.add_space(8.0);
                 self.browser_section(ui, blocked, &mut actions);
@@ -668,6 +876,33 @@ impl eframe::App for App {
                     self.set_browser(ctx, disable);
                 }
                 Action::OpenFirewall => self.open_firewall(ctx),
+                Action::GetAdb => self.get_adb(ctx),
+                Action::PhoneInstall | Action::PhoneRemove | Action::PhoneOpen => {
+                    let Some(Ok(status)) = &phone_status else { continue };
+                    let Some(device) = status.phone() else { continue };
+                    let (serial, name) = (device.serial.clone(), device.name());
+                    match action {
+                        Action::PhoneInstall => {
+                            if let Some(Ok(found)) = &latest {
+                                if let Some(l) = found.get(phone::APP_ID) {
+                                    self.phone_install(ctx, l, serial, name);
+                                }
+                            }
+                        }
+                        Action::PhoneRemove => {
+                            self.confirm_remove_phone = false;
+                            self.phone_remove(ctx, serial, name);
+                        }
+                        _ => {
+                            if let Some(adb) = phone::adb() {
+                                if let Err(e) = phone::open(&adb, &serial) {
+                                    self.note(true, format!("The app didn't open on {name}: {e}"));
+                                }
+                            }
+                        }
+                    }
+                }
+                Action::PhoneAskRemove(ask) => self.confirm_remove_phone = ask,
                 Action::Open(url) => obs::open_url(&url),
                 Action::ChooseObs => {
                     let Some(picked) = obs::pick_folder(self.obs_dir.as_deref()) else { continue };
